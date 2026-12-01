@@ -24,7 +24,7 @@ API: the architect's contract, `docs/editor-api.md` (§8).
 | Removed words: grey text, struck through, on a light grey block; still readable, still selectable | Same |
 | Selecting words paints the same range on the timeline (blue fill on the waveform, light blue band on the ruler) | Same |
 | Dragging on the timeline selects the words under it | Same |
-| Hovering a word shows a thin marker on the timeline at that word | Same, with the time |
+| Hovering a word shows a thin marker on the timeline at that word | Same, and both ways: hovering the timeline or a word shows that frame in the player (§5.2) |
 | Timeline: kept parts as rounded blue clips over the waveform, removed parts as flat grey waveform in the gaps; red playhead with a head on the ruler | Same |
 | "Delete selection" in the timeline bar; "Edits will be saved automatically" / "Saving…" / "Edits saved" next to undo / redo; "Finish" | Delete / Restore / Speed on the selection; the same save status; **Download** instead of Finish |
 | Remove filler words, remove silences, overlays, backgrounds, split, insert video, search, version history | Left out of v1 (§9) |
@@ -105,9 +105,28 @@ and to 0.1 s when made on the timeline.
   (editor-media, export side).
 - The current word: white text on a red block (removed words are never current).
 
-### 5.2 Hover
-- Hovering a word: a thin vertical marker on the timeline at its start, with its time in a
-  small label on the ruler. Hovering the track: the same marker under the pointer.
+### 5.2 Hover: see the frame before you click (2026-12-01)
+The user's ask: "when I drag a section I don't know where to stop". Hover is a preview,
+both ways, and never moves the playhead.
+- **Hovering the timeline** shows that time's frame in the player, a thin blue marker under
+  the pointer, and a blue ring on the word at that time (none in a pause between words). The
+  transcript scrolls that word to its middle only when it is out of view.
+- **Hovering a word** does the same from the other side: the player shows the word's first
+  frame, the timeline shows the marker at its start.
+- **Dragging a selection** (on the track, or one of its edges): the player follows the edge
+  under the pointer, live; that is the main use. Dragging over words: it follows the word
+  under the pointer. Scrubbing the ruler / the playhead moves the real playhead (no preview).
+- **Leaving** (the track or the text) shows the real playhead's frame again. Playback goes
+  on underneath while hovering (picture covered, sound unchanged).
+- **The tag**: a dark capsule at the player's top left, `👁 0:26`, the time in the edited
+  video. Over a sped part it adds a violet `1.5×`. Over a deleted part the frame is shown
+  dimmed and greyed, with the source time and a red `Deleted` tag (it won't play or download).
+- **How**: a second, muted `<video>` of the same file lies over the player and is shown only
+  once it has a frame; the player's own video is never touched. One seek in flight at most,
+  always to the newest time asked: on a long 4K file the preview lags a little behind a fast
+  pointer, it never queues up. It loads on the first hover, byte ranges only. Not on a missing,
+  offline or unplayable video (no preview, the rest works).
+- Tests: `web/editor/test/e2e-hover.mjs` (26 checks, headless).
 
 ### 5.3 Select
 - **In the text:** press on a word and drag; the selection grows by whole words. Shift-click

@@ -39,7 +39,12 @@
 
   <div class="main">
     <section class="player">
-      <video id="video" playsinline preload="auto"></video>
+      <div class="stage" id="stage">
+        <video id="video" playsinline preload="auto"></video>
+        <!-- hover preview: a second muted video shows the hovered frame, the player's own stays put -->
+        <video id="peekVideo" class="peek-video" muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+        <div class="peek-tag" id="peekTag" hidden></div>
+      </div>
       <div class="controls">
         <button class="icon-btn" id="play" title="Play  Space"></button>
         <div class="time" id="time">0:00 / 0:00</div>

@@ -35,7 +35,8 @@ const S = {
   segments: [],
   revision: 0,
   sel: null,            // { start, end } in source seconds
-  hoverT: null,
+  hoverT: null,         // hovered time (timeline, word, or the moving edge of a drag)
+  peekWord: -1,         // the word at hoverT
   current: -1,
   history: [],
   future: [],
@@ -238,7 +239,7 @@ function applyShot() {
   if (h.has("t")) video.currentTime = Number(h.get("t"));
   if (h.has("sel")) { const [a, b] = h.get("sel").split("-").map(Number); S.sel = { start: a, end: b }; }
   if (h.has("words")) { const [a, b] = h.get("words").split("-").map(Number); S.sel = selFromWords(a, b); }
-  if (h.has("hover")) S.hoverT = Number(h.get("hover"));
+  if (h.has("hover")) setHover(Number(h.get("hover")));
   if (h.has("zoom")) { S.zoom = Number(h.get("zoom")); S.view0 = Math.max(0, (S.sel?.start ?? 0) - 2); clampView(); paintZoom(); }
   if (h.has("menu")) setTimeout(() => { const b = [...document.querySelectorAll(".float .btn")].find((x) => x.textContent.startsWith("Speed")); if (b) openSpeedMenu(b, describeRange(S.segments, S.sel.start, S.sel.end).rate); }, 300);
 }
@@ -654,7 +655,7 @@ function paintWords() {
     if (!span) continue;
     const r = rateAt(S.segments, (w.start + w.end) / 2);
     const inSel = sel && i >= sel.from && i <= sel.to;
-    span.className = "w" + (r === 0 ? " removed" : r !== 1 ? " sped" : "") + (inSel ? " sel" : "") + (i === S.current ? " current" : "");
+    span.className = "w" + (r === 0 ? " removed" : r !== 1 ? " sped" : "") + (inSel ? " sel" : "") + (i === S.current ? " current" : "") + (i === S.peekWord ? " peek" : "");
     if (r !== 1 && r !== 0 && r !== prevRate) {
       const chip = el("span", "chip", formatRate(r));
       chip.title = `Plays at ${formatRate(r)}`;
@@ -962,6 +963,101 @@ function paintClock() {
   $("play").title = video.paused ? "Play  Space" : "Pause  Space";
 }
 
+// ---------- hover preview, both ways (docs/editor-design.md §5b) ----------
+// Hovering the timeline or a word shows that time's frame in the player, marks it on the timeline
+// and rings its word. The frame comes from a second, muted <video> laid over the player, so the
+// real playhead, its frame and playback are never touched; leaving hides it. One seek in flight at
+// a time, always to the latest time asked (a long 4K file decodes slowly: the preview lags, never queues).
+const peekVideo = $("peekVideo");
+const peek = { want: null, busy: false, shown: null, failed: false };
+
+/** t: source seconds, or null to stop. from: "timeline" (scrolls the word into view if needed) | "text". */
+function setHover(t, from = "timeline") {
+  if (t != null && !S.duration) t = null;
+  const changed = t !== S.hoverT;
+  S.hoverT = t;
+  const stage = $("stage");
+  if (stage) { if (t == null) delete stage.dataset.hoverT; else stage.dataset.hoverT = String(Math.round(t * 100) / 100); }
+  setPeekWord(t == null ? -1 : wordAt(S.words, t), from === "timeline");
+  paintPeekTag();
+  wantFrame(t);
+  if (changed) drawTimeline();
+}
+
+function setPeekWord(i, scroll) {
+  if (i === S.peekWord) return;
+  wordSpans[S.peekWord]?.classList.remove("peek");
+  S.peekWord = i;
+  const span = wordSpans[i];
+  if (!span) return;
+  span.classList.add("peek");
+  if (scroll) {
+    const box = $("transcript").getBoundingClientRect();
+    const r = span.getBoundingClientRect();
+    if (r.top < box.top + 8 || r.bottom > box.bottom - 8) span.scrollIntoView({ block: "center" });
+  }
+}
+
+function previewable() {
+  return !peek.failed && document.contains(video) && !(S.sourceState && S.sourceState !== "ok") && video.currentSrc;
+}
+
+function wantFrame(t) {
+  const stage = $("stage");
+  if (t == null || !previewable()) {
+    peek.want = null;
+    stage?.classList.remove("peeking");
+    return;
+  }
+  peek.want = t;
+  // loaded on the first hover; "metadata": each seek fetches only the byte ranges it needs
+  if (!peekVideo.src) { peekVideo.preload = "metadata"; peekVideo.src = video.currentSrc; }
+  pumpPeek();
+}
+
+function pumpPeek() {
+  if (peek.busy || peek.want == null || peekVideo.readyState < 1) return;
+  if (peek.shown != null && Math.abs(peek.shown - peek.want) < 0.02) { showPeek(); return; }
+  peek.busy = true;
+  peek.target = peek.want;
+  peekVideo.currentTime = peek.want;
+}
+
+function showPeek() {
+  if (peek.want == null) return;
+  const stage = $("stage");
+  stage.classList.add("peeking");
+  stage.dataset.peekT = String(Math.round(peek.shown * 100) / 100);
+}
+
+function paintPeekTag() {
+  const tag = $("peekTag");
+  const stage = $("stage");
+  const t = S.hoverT;
+  if (t == null || !previewable()) { tag.hidden = true; stage?.classList.remove("on-cut"); return; }
+  const r = rateAt(S.segments, t);
+  stage.classList.toggle("on-cut", r === 0);
+  const parts = [`<svg class="eye" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/></svg>`];
+  if (r === 0) parts.push(`<span>${formatTime(t)}</span><span class="tag cut">Deleted</span>`);
+  else {
+    parts.push(`<span>${formatTime(sourceToEdited(S.segments, t))}</span>`);
+    if (r !== 1) parts.push(`<span class="tag rate">${formatRate(r)}</span>`);
+  }
+  tag.innerHTML = parts.join("");
+  tag.title = r === 0 ? "This part is deleted: it won't play or download" : "";
+  tag.hidden = false;
+}
+
+peekVideo.addEventListener("loadedmetadata", pumpPeek);
+peekVideo.addEventListener("seeked", () => {
+  peek.busy = false;
+  peek.shown = peekVideo.currentTime;
+  if (peek.want == null) return;
+  if (Math.abs(peek.target - peek.want) < 0.02) showPeek();
+  else { showPeek(); pumpPeek(); } // show the frame we have, then go on to the newest time
+});
+peekVideo.addEventListener("error", () => { peek.failed = true; peek.busy = false; wantFrame(null); paintPeekTag(); });
+
 // ---------- natural joins: duck the audio around jumps (Web Audio gain ramps) ----------
 // Jumping over a cut is a hard splice; a 30 ms fade out before it and a 30 ms fade in after
 // hides the click. Speed boundaries get a shorter dip. The export does a real crossfade.
@@ -1097,13 +1193,13 @@ function wire() {
       if (i != null && i !== dragging.focus) dragging.focus = i;
       S.sel = selFromWords(dragging.anchor, dragging.focus);
       paintWords();
+      setHover(S.words[dragging.focus].start, "text"); // the player follows the word under the mouse
       drawTimeline();
       $("selinfo").textContent = `${formatTime(S.sel.end - S.sel.start)} selected`;
       return;
     }
     const w = e.target.closest?.(".w");
-    const t = w ? S.words[Number(w.dataset.i)].start : null;
-    if (t !== S.hoverT) { S.hoverT = t; drawTimeline(); }
+    setHover(w ? S.words[Number(w.dataset.i)].start : null, "text");
   });
   box.addEventListener("pointerup", () => {
     if (dragging?.kind !== "words") return;
@@ -1114,7 +1210,7 @@ function wire() {
       seek(S.words[d.anchor].start);
     } else setSel(selFromWords(d.anchor, d.focus));
   });
-  box.addEventListener("pointerleave", () => { if (!dragging) { S.hoverT = null; drawTimeline(); } });
+  box.addEventListener("pointerleave", () => { if (!dragging) setHover(null); });
   box.addEventListener("wheel", () => { S.userScrollAt = performance.now(); }, { passive: true });
   box.addEventListener("scroll", () => { if (floatBar && S.sel) placeFloat(); }, { passive: true });
 
@@ -1188,18 +1284,21 @@ function wire() {
     const w = canvas.clientWidth;
     const t = xToT(e.offsetX, w);
     if (!dragging) {
-      S.hoverT = t;
       const px = tToX(video.currentTime, w);
       const near = S.sel && (Math.abs(e.offsetX - tToX(S.sel.start, w)) < 6 || Math.abs(e.offsetX - tToX(S.sel.end, w)) < 6);
       canvas.style.cursor = e.offsetY < RULER || Math.abs(e.offsetX - px) < 5 ? "ew-resize" : near ? "col-resize" : "text";
-      drawTimeline();
+      setHover(t);
       return;
     }
-    if (dragging.kind === "scrub") { seek(t); return; }
-    if (dragging.kind === "edge") { S.sel = orderSel(dragging.fixed, snap(t)); paintWords(); drawTimeline(); return; }
+    // scrubbing moves the real playhead: its own frame shows, no preview on top
+    if (dragging.kind === "scrub") { setHover(null); seek(t); return; }
+    // dragging a selection or its edge: the player follows the moving edge
+    if (dragging.kind === "edge") { S.sel = orderSel(dragging.fixed, snap(t)); paintWords(); setHover(snap(t)); drawTimeline(); return; }
     if (dragging.kind === "range") {
       if (Math.abs(e.offsetX - dragging.x) > 3) dragging.moved = true;
-      if (dragging.moved) { S.sel = orderSel(dragging.anchor, snap(t)); paintWords(); drawTimeline(); }
+      if (dragging.moved) { S.sel = orderSel(dragging.anchor, snap(t)); paintWords(); }
+      setHover(snap(t));
+      drawTimeline();
     }
   });
   canvas.addEventListener("pointerup", (e) => {
@@ -1208,8 +1307,10 @@ function wire() {
     if (!d) return;
     if (d.kind === "range" && !d.moved) { setSel(null); seek(xToT(e.offsetX, canvas.clientWidth)); return; }
     setSel(S.sel);
+    const inside = e.offsetX >= 0 && e.offsetX <= canvas.clientWidth && e.offsetY >= 0 && e.offsetY <= canvas.clientHeight;
+    setHover(inside && d.kind !== "scrub" ? xToT(e.offsetX, canvas.clientWidth) : null);
   });
-  canvas.addEventListener("pointerleave", () => { if (!dragging) { S.hoverT = null; drawTimeline(); } });
+  canvas.addEventListener("pointerleave", () => { if (!dragging) setHover(null); });
   canvas.addEventListener("wheel", (e) => {
     if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 2 : 0.5, xToT(e.offsetX, canvas.clientWidth)); return; }
     if (S.zoom <= 1) return;

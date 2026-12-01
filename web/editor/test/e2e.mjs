@@ -1,20 +1,24 @@
 // Headless Chrome (no window) driven over CDP: checks the editor interactions on the mock server.
 // Run: node web/mock-server.mjs &  then  node web/editor/test/e2e.mjs <out-dir>  (screenshots + e2e.txt in out-dir)
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, readFileSync, rmSync } from 'node:fs'
 const OUT = process.argv[2]
 const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const port = 9333
+// Debugging port 0: Chrome picks a free one and writes it in the profile, so the test only ever talks
+// to the Chrome it started (a fixed port once reached another app's debugger on this Mac).
+const PROFILE = `${OUT}/profile`
+rmSync(`${PROFILE}/DevToolsActivePort`, { force: true })
+const devPort = () => readFileSync(`${PROFILE}/DevToolsActivePort`, 'utf8').split('\n')[0]
 // a private mock port: 47621-47630 may be the real Bubble's editor server
 const BASE = process.env.BASE || 'http://127.0.0.1:47699'
-const chrome = spawn(CH, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', `--remote-debugging-port=${port}`,
-  `--user-data-dir=${OUT}/profile`, '--window-size=1440,900', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' })
+const chrome = spawn(CH, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--remote-debugging-port=0',
+  `--user-data-dir=${PROFILE}`, '--window-size=1440,900', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let ws, id = 0
 const pending = new Map()
 async function connect() {
   for (let i = 0; i < 50; i++) {
-    try { const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); const pg = list.find((t) => t.type === 'page'); if (pg) return pg.webSocketDebuggerUrl } catch {}
+    try { const list = await (await fetch(`http://127.0.0.1:${devPort()}/json/list`)).json(); const pg = list.find((t) => t.type === 'page'); if (pg) return pg.webSocketDebuggerUrl } catch {}
     await sleep(200)
   }
   throw new Error('no chrome')

@@ -102,6 +102,10 @@ if command -v node >/dev/null; then
     mkdir -p "$EDITOR_OUT/open-mock"
     step editor-open-page-mock editor-open-page-mock.log sh -c 'BASE="$1" node web/editor/test/e2e-open.mjs "$2" && ! grep -qE "^(FAIL|ERROR)" "$2/e2e-open.txt"' \
       sh "http://127.0.0.1:$MOCK_PORT" "$EDITOR_OUT/open-mock"
+    # Hover preview both ways (docs/editor-design.md §5.2): designer's run, same rule (FAIL/ERROR lines decide).
+    mkdir -p "$EDITOR_OUT/hover-mock"
+    step editor-hover-page-mock editor-hover-page-mock.log sh -c 'BASE="$1" node web/editor/test/e2e-hover.mjs "$2" && [ -s "$2/e2e-hover.txt" ] && ! grep -qE "^(FAIL|ERROR)" "$2/e2e-hover.txt"' \
+      sh "http://127.0.0.1:$MOCK_PORT" "$EDITOR_OUT/hover-mock"
     step editor-open-page-gaps editor-open-page-gaps.log node web/test/page-open.mjs --out "$EDITOR_OUT/page-open"
   else
     line SKIP editor-page-mock "Google Chrome not installed"
