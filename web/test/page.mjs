@@ -199,6 +199,19 @@ try {
   check('undo history starts empty after a reload', await ev(`document.getElementById('undo').disabled`))
   await shot('7-reloaded')
 
+  // ---- 5× (the max, 2026-12): the slider's 5× pick saves rate 5 and draws a 5× chip ----
+  const c120 = await word(120), c130 = await word(130)
+  await drag(c120.left, c120.y, c130.right, c130.y)
+  await ev(`[...document.querySelectorAll('button')].find(x => /^Speed/.test(x.textContent.trim()) && x.offsetParent)?.click()`)
+  await sleep(300)
+  const pick5 = await ev(`(() => { const b = document.querySelector('.sp-pick[data-rate="5"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  check('the speed popover offers 5×', !!pick5)
+  if (pick5) await click(pick5.x, pick5.y)
+  for (let i = 0; i < 20; i++) { await sleep(250); saved = await api('GET', `/api/projects/${ID}`); if (saved.edits.segments.some((s) => s.rate === 5)) break }
+  check('5× reaches the server as rate 5', saved.edits.segments.some((s) => s.rate === 5), JSON.stringify(saved.edits.segments))
+  check('the timeline draws a 5× chip', /(^|,)\s*5×/.test(await ev(`document.getElementById('track')?.dataset.chips || ''`)), await ev(`document.getElementById('track')?.dataset.chips || ''`))
+  await shot('8-five-x')
+
   check('no JavaScript error in the page', errors.length === 0, errors.slice(0, 3).join(' | '))
 } catch (e) {
   check('page run finished', false, e.stack || String(e))

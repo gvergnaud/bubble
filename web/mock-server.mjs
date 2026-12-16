@@ -135,7 +135,7 @@ export function validate(segments, duration) {
     if (!(s.start >= 0 && s.start < s.end && s.end <= duration + 1e-3)) return `segment ${i}: needs 0 <= start < end <= duration`
     if (s.start < prevEnd - 1e-6) return `segment ${i}: overlaps or is out of order`
     if (s.rate === 1) return `segment ${i}: rate 1 is not a segment`
-    if (!(s.rate === 0 || (s.rate >= 0.25 && s.rate <= 4))) return `segment ${i}: rate must be 0 or 0.25..4`
+    if (!(s.rate === 0 || (s.rate >= 0.25 && s.rate <= 5))) return `segment ${i}: rate must be 0 or 0.25..5`
     if (s.end - s.start < 1 / 30 - 1e-6) return `segment ${i}: shorter than one frame`
     prevEnd = s.end
   }

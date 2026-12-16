@@ -145,7 +145,32 @@ floating bar with the same actions sits above the selection in the transcript.
 |---|---|---|
 | **Delete** | ⌫ / Delete | the range becomes Removed |
 | **Restore** | ⇧⌫ | the range becomes Kept (shown only if the selection holds a removed or sped part) |
-| **Speed ▾** | | menu: 0.5× · 1× (normal) · 1.25× · 1.5× · 2×; the current rate checked |
+| **Speed ▾** | | the speed popover below; the button reads `Speed 2.5× ▾` when the selection has one rate |
+
+**Speed popover (2026-12-16, 0.5× to 5×).** The user asked for more than 2×, "up to 5×, with
+a slider".
+```
+ Speed                         2.5×      ← the value, violet; "1× · Normal" at 1×
+ ━━━━━━━━━━━━━━━━━━●───────────────      ← log slider: 1× at 30%, 2× at 60%, 5× at the end
+ 0.5×      1×       2×   3×    5×        ← ticks at 0.5 1 1.25 1.5 2 3 4 5 (labels on 5)
+ [0.5×][1.25×][1.5×][ 2× ][ 3× ][ 5× ]   ← one-click picks: set and close
+ 12.4 s → 5.0 s                          ← how long the part plays now → at this speed
+```
+- The slider snaps to 0.5 / 1 / 1.25 / 1.5 / 2 / 3 / 4 / 5 within 2.5% of the track; between
+  them it moves in 0.05 steps (2.35×). Log scale, so the common 1×-2× range gets a third of the
+  track instead of a fifth.
+- Dragging applies live: the words, their chip, the timeline clip and its chip, the clock.
+  Letting go (anywhere) saves it as one undo step. ← → go snap point to snap point, ⇧← ⇧→ by
+  0.05, each one an undo step; Return or Esc closes. The slider has the focus when it opens.
+- 1× is Restore for the sped parts (cuts stay cut: Speed never un-cuts).
+- **Preview sound** (measured, headless): Chrome keeps the sound, pitch kept, up to 16×, so a
+  5× part even at the 2× viewing speed plays with sound. Firefox plays no sound outside
+  0.25×-4×: there, while a part plays faster than 4× (rate × viewing speed), a capsule at the
+  player's bottom left says "No sound above 4× in Firefox's preview. The download keeps it.",
+  and the popover shows the same line in amber at > 4×. Safari not measured (no headless mode);
+  it gets no hint. The download always keeps the sound (editor-media's export, pitch kept).
+- Contract: rate 0 or 0.25..5 (docs/editor-api.md §3); the page writes 0.5..5 in 0.05 steps.
+- Tests: `web/editor/test/e2e-speed.mjs` (28 checks, headless; Firefox by its user agent).
 
 After an action the selection stays, so a second action (e.g. Speed after Restore) needs no
 reselect. Clicking a removed block alone (no drag) seeks to it and offers **Restore** in

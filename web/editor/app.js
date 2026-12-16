@@ -1,7 +1,8 @@
 // Bubble editor: the page. Spec: docs/editor-design.md.
 import {
   applyRate, normalize, rateAt, sourceToEdited, editedToSource, editedDuration, playableFrom,
-  describeRange, paragraphs, wordsIn, wordAt, formatTime, formatRate, RATES,
+  describeRange, paragraphs, wordsIn, wordAt, formatTime, formatRate,
+  SPEED_MIN, SPEED_MAX, SPEED_SNAPS, SPEED_PICKS, positionOfRate, snapRate, nextSnap,
 } from "./model.js";
 import { createApi, projectIdFromLocation, openApi } from "./api.js";
 import { wireOpenButton, wireDrop, createPanelRequest, notice } from "./open.js";
@@ -748,27 +749,126 @@ function placeFloat() {
 }
 
 let menu = null;
-function closeMenu() { menu?.remove(); menu = null; }
+let menuOnClose = null;
+function closeMenu() {
+  const done = menuOnClose;
+  menuOnClose = null;
+  menu?.remove();
+  menu = null;
+  done?.();
+}
+
+// Firefox plays no sound outside 0.25×..4× (Chrome measured with sound up to 16×; Safari not measured).
+const PREVIEW_MUTES_ABOVE = /Firefox\//.test(navigator.userAgent) ? 4 : Infinity;
+const MUTED_HINT = "No sound above 4× in Firefox's preview. The download keeps it.";
+
+/** Seconds the selection plays for, with these segments: "12.4 s" under a minute, else "1:05". */
+function playedLength(segments, sel) {
+  const d = sourceToEdited(segments, sel.end) - sourceToEdited(segments, sel.start);
+  return d < 59.95 ? `${d.toFixed(1)} s` : formatTime(d);
+}
+
+/**
+ * Speed popover (docs/editor-design.md §5.4): a log slider 0.5×..5× that snaps to 0.5 / 1 / 1.25 /
+ * 1.5 / 2 / 3 / 4 / 5, the value, one-click picks, and how long the part plays before → after.
+ * Dragging applies live to the selection; letting go is one undo step.
+ */
 function openSpeedMenu(anchor, current) {
   closeMenu();
-  menu = el("div", "menu");
-  const label = { 0.5: "Slower", 1: "Normal", 2: "Faster" };
-  for (const r of RATES) {
-    const b = el("button");
-    const check = el("span", "check");
-    if (current === r) check.innerHTML = ICON_CHECK;
-    const name = el("span", null, formatRate(r));
-    name.style.flex = "1";
-    b.append(check, name, el("span", "hint", label[r] || ""));
-    b.onclick = () => { closeMenu(); setRateOnSelection(r); };
-    menu.append(b);
+  if (!S.sel) return;
+  const sel = { ...S.sel };
+  let base = S.segments;          // the segments before this popover's change
+  let rate = current > 0 ? current : 1;
+  let live = false;               // applied while dragging, not committed yet
+
+  menu = el("div", "menu pop speedpop");
+  menu.setAttribute("role", "dialog");
+  menu.setAttribute("aria-label", "Speed");
+  const head = el("div", "sp-head");
+  const value = el("span", "sp-value");
+  value.id = "speedValue";
+  head.append(el("h4", null, "Speed"), value);
+  const slider = document.createElement("input");
+  slider.type = "range"; slider.min = "0"; slider.max = "1000"; slider.step = "1";
+  slider.id = "speedSlider";
+  slider.className = "sp-slider";
+  slider.setAttribute("aria-label", "Speed");
+  const ticks = el("div", "sp-ticks");
+  for (const r of SPEED_SNAPS) {
+    const t = el("span", "sp-tick" + ([0.5, 1, 2, 3, 5].includes(r) ? " labeled" : ""), [0.5, 1, 2, 3, 5].includes(r) ? formatRate(r) : "");
+    t.style.left = `${positionOfRate(r) * 100}%`;
+    ticks.append(t);
   }
+  const picks = el("div", "sp-picks");
+  const pickButtons = SPEED_PICKS.map((r) => {
+    const b = el("button", "sp-pick", formatRate(r));
+    b.dataset.rate = String(r);
+    b.onclick = () => { set(r); commitLive(); closeMenu(); };
+    picks.append(b);
+    return b;
+  });
+  const foot = el("div", "sp-foot");
+  const len = el("span", "sp-len");
+  const hint = el("p", "sp-hint", MUTED_HINT);
+  foot.append(len);
+  menu.append(head, slider, ticks, picks, foot, hint);
+
+  function paint() {
+    value.textContent = rate === 1 ? "1× · Normal" : formatRate(rate);
+    slider.value = String(Math.round(positionOfRate(rate) * 1000));
+    slider.style.setProperty("--p", `${positionOfRate(rate) * 100}%`);
+    slider.setAttribute("aria-valuetext", formatRate(rate));
+    for (const b of pickButtons) b.classList.toggle("on", Number(b.dataset.rate) === rate);
+    len.textContent = `${playedLength(base, sel)} → ${playedLength(S.segments, sel)}`;
+    len.title = "How long this part plays, now → at this speed";
+    hint.hidden = rate * S.viewRate <= PREVIEW_MUTES_ABOVE;
+  }
+  /** Shows `r` on the selection at once (not an undo step yet). */
+  function set(r) {
+    rate = r;
+    S.segments = applyRate(base, sel.start, sel.end, r);
+    live = true;
+    paintWords();
+    drawTimeline();
+    paintClock();
+    paint();
+  }
+  /** One undo step for what the slider did since the last commit. */
+  function commitLive() {
+    if (!live) return;
+    live = false;
+    const next = S.segments;
+    S.segments = base;
+    if (JSON.stringify(next) === JSON.stringify(base)) { paintAll(); return; }
+    commit(() => { S.segments = next; });
+    base = S.segments;
+  }
+
+  slider.addEventListener("input", () => set(snapRate(Number(slider.value) / 1000)));
+  slider.addEventListener("change", commitLive);
+  // Chrome skips "change" when the release lands off the slider: letting go anywhere commits too
+  slider.addEventListener("pointerdown", () => addEventListener("pointerup", commitLive, { once: true, capture: true }));
+  slider.addEventListener("keydown", (e) => {
+    const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+    if (dir) {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = e.shiftKey ? Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round((rate + dir * 0.05) * 20) / 20)) : nextSnap(rate, dir);
+      set(Math.round(r * 100) / 100);
+      commitLive();
+    } else if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  });
+  menuOnClose = commitLive;
+  menu.addEventListener("pointerdown", (e) => e.stopPropagation());
+
   document.body.append(menu);
+  paint();
   const r = anchor.getBoundingClientRect();
   const h = menu.offsetHeight;
   const below = r.bottom + 4 + h < innerHeight;
-  menu.style.left = `${Math.min(r.left, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${below ? r.bottom + 4 : r.top - h - 4}px`;
+  slider.focus();
 }
 
 // ---------- timeline ----------
@@ -880,8 +980,9 @@ function drawTimeline() {
   }
   ctx.globalAlpha = 1;
 
-  // clips (kept and sped runs)
+  // clips (kept and sped runs); data-chips lists the speed chips drawn, for tests
   ctx.lineWidth = 1.5;
+  const chips = [];
   for (const run of runs()) {
     if (run.rate === 0) continue;
     const a = tToX(run.start, w), b = tToX(run.end, w);
@@ -899,10 +1000,12 @@ function drawTimeline() {
         ctx.fill();
         ctx.fillStyle = "#fff";
         ctx.fillText(label, a + 11, top + 13);
+        chips.push(label);
       }
       ctx.font = "11px -apple-system, BlinkMacSystemFont, sans-serif";
     }
   }
+  canvas.dataset.chips = chips.join(",");
 
   // selection
   if (S.sel) {
@@ -1124,8 +1227,18 @@ function tick() {
     setCurrentWord(rateAt(S.segments, t) === 0 ? -1 : wordAt(S.words, t));
     paintClock();
     drawTimeline();
+    paintMuteTag();
   }
   requestAnimationFrame(tick);
+}
+
+/** While the preview plays a part faster than the browser can play with sound, say so. */
+function paintMuteTag() {
+  const tag = $("muteTag");
+  if (!tag) return;
+  const muted = !video.paused && video.playbackRate > PREVIEW_MUTES_ABOVE;
+  if (muted) tag.textContent = MUTED_HINT;
+  tag.hidden = !muted;
 }
 
 function paintAll() {
@@ -1334,7 +1447,8 @@ function wire() {
   video.addEventListener("click", togglePlay);
   video.addEventListener("play", () => { ensureAudio(); if (!jumping) fadeTo(1, 0.01); paintClock(); });
   video.addEventListener("seeked", () => { if (jumping) { jumping = false; fadeTo(1, FADE); } });
-  video.addEventListener("pause", paintClock);
+  // paused on the frame the loop already painted: the loop won't repaint, so the tag goes here
+  video.addEventListener("pause", () => { paintClock(); paintMuteTag(); });
   $("viewRate").onclick = () => {
     const list = [1, 1.5, 2];
     S.viewRate = list[(list.indexOf(S.viewRate) + 1) % list.length];

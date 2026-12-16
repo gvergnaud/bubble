@@ -121,6 +121,35 @@ import Testing
 
     /// Flashes and beeps at known source times, through a cut, a 1.5× and a 0.5× range: each one lands at
     /// its output time (± 1 frame), together, and the beeps keep their 1 kHz pitch.
+    /// Fast ranges up to the editor's 5×: exact length, CFR, and after the range every flash and beep is
+    /// still where it belongs and together (no drift). Inside it a 0.1 s beep lasts 33 ms (3×) or 20 ms
+    /// (5×): still there, still ~1 kHz (pitch kept).
+    @Test(arguments: [3.0, 5.0]) func fastRangesKeepSyncAndPitch(rate: Double) async throws {
+        let dir = try MediaFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("beeps-fast.mp4")
+        let beeps = (0..<14).map { Double($0) + 0.4 }
+        try await SyntheticAV.make(src, seconds: 14, beeps: beeps)
+        let plan = MediaFixtures.pieces(duration: 14, segments: [(3.6, 8.6, rate)])
+        let out = dir.appendingPathComponent("five.mp4")
+        let result = try await Exporter.render(source: src, pieces: plan.map { MediaPiece(start: $0.start, end: $0.end, rate: $0.rate) }, to: out)
+        let expected = plan.reduce(0) { $0 + ($1.end - $1.start) / $1.rate }
+        #expect(abs(result.duration - expected) <= frame, "\(result.duration) vs \(expected)")
+        let probe = try await Probe.read(out)
+        expectCFR(probe.frameTimes, count: result.frames)
+        let after = beeps.filter { $0 > 8.6 }.compactMap { MediaFixtures.outputTime(of: $0, in: plan) }
+        for t in after {
+            #expect(probe.flashes.contains { abs($0 - t) <= frame + 0.001 }, "flash at \(t): \(probe.flashes)")
+            #expect(probe.beeps.contains { abs($0 - t) <= 0.04 }, "beep at \(t): \(probe.beeps)")
+        }
+        for source in [5.4, 6.4, 7.4] {   // inside the fast range
+            let t = MediaFixtures.outputTime(of: source, in: plan)!
+            #expect(probe.beeps.contains { abs($0 - t) <= 0.03 }, "beep at source \(source) (\(t)): \(probe.beeps)")
+            let f = probe.frequency(at: t + 0.003, length: 0.014)
+            #expect(abs(f - 1000) < 150, "beep at source \(source): \(f) Hz")
+        }
+    }
+
     @Test func cutsAndSpeedKeepSyncAndPitch() async throws {
         let dir = try MediaFixtures.tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -341,6 +370,39 @@ import Testing
             for t in stride(from: join - 0.04, to: join + 0.04, by: 0.005) {
                 let db = 20 * log10(rms(t)) - sides
                 #expect(abs(db) < 2, "level at \(t) (join \(join)): \(db) dB")
+            }
+        }
+    }
+
+    /// Into and out of a fast range (3×, 5×) the crossfade still holds the level: within 2 dB of the two
+    /// sides' mean across the join.
+    @Test(arguments: [3.0, 5.0]) func fastJoinsKeepTheLevel(rate: Double) async throws {
+        let dir = try MediaFixtures.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let src = dir.appendingPathComponent("noise-fast.mp4")
+        try await SyntheticAV.make(src, seconds: 6, beeps: [], signal: { t in
+            var x = UInt64(t * 48_000 + 0.5) &* 0x9E37_79B9_7F4A_7C15
+            x ^= x >> 31; x = x &* 0xBF58_476D_1CE4_E5B9; x ^= x >> 29
+            return Float(Double(x % 10_000) / 10_000 * 2 - 1) * 0.3
+        })
+        let pieces = [MediaPiece(start: 0, end: 2, rate: 1), MediaPiece(start: 2, end: 4, rate: rate), MediaPiece(start: 4, end: 6, rate: 1)]
+        let out = dir.appendingPathComponent("noise-fast-out.mp4")
+        try await Exporter.render(source: src, pieces: pieces, to: out)
+        let samples = try await Probe.read(out).samples
+        func rms(_ a: Double) -> Double {
+            let i = Int(a * 48_000)
+            let w = samples[i..<(i + 480)]
+            return sqrt(w.reduce(0) { $0 + Double($1 * $1) } / 480)
+        }
+        func level(_ a: Double, _ b: Double) -> Double {
+            let w = stride(from: a, to: b, by: 0.01).map(rms)
+            return 20 * log10(w.reduce(0, +) / Double(w.count))
+        }
+        for join in [2.0, 2.0 + 2 / rate] {   // into and out of the fast range
+            let sides = (level(join - 0.1, join - 0.04) + level(join + 0.04, join + 0.1)) / 2
+            for t in stride(from: join - 0.04, to: join + 0.04, by: 0.005) {
+                let db = 20 * log10(rms(t)) - sides
+                #expect(abs(db) < 2, "level at \(t) (join \(join), \(rate)×): \(db) dB")
             }
         }
     }

@@ -54,7 +54,18 @@ function setOnline(v) {
   document.body.classList.toggle("is-offline", !v);
 }
 
+// The click that brings the window back fires "focus" (a reload) between its mousedown and its
+// mouseup: rows replaced then would lose that click. So an unchanged list keeps its rows, and a
+// changed one waits for the button to come up.
+let shown = null;
+let pressing = false;
+addEventListener("pointerdown", () => { pressing = true; }, true);
+addEventListener("pointerup", () => { pressing = false; if (shown !== JSON.stringify(projects)) setTimeout(render, 0); }, true);
+
 function render() {
+  const key = JSON.stringify(projects);
+  if (key === shown || pressing) return;
+  shown = key;
   $("dropzone").classList.toggle("tall", !projects.length);
   $("recent").hidden = !projects.length;
   $("rows").replaceChildren(...projects.map(row));

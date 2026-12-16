@@ -35,6 +35,13 @@ private func tempDir() throws -> URL {
                     - EditPlan.outputDuration(duration: 68.638, segments: segs)) < 1e-9)
     }
 
+    /// Speeds up to 5x (2026-11): the range only, no step rule.
+    @Test func speedsUpTo5x() {
+        for r in [0.25, 2.35, 4.5, 5] { #expect(EditPlan.validate([.init(start: 0, end: 2, rate: r)], duration: 10) == nil, "\(r)") }
+        #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 5.01)], duration: 10) == "segment 0: rate must be 0 or 0.25..5")
+        #expect(abs(EditPlan.outputDuration(duration: 10, segments: [.init(start: 0, end: 5, rate: 5)]) - 6) < 1e-9)
+    }
+
     @Test func emptyIsOnePiece() {
         #expect(EditPlan.pieces(duration: 10, segments: []) == [.init(start: 0, end: 10, rate: 1)])
     }
@@ -43,7 +50,8 @@ private func tempDir() throws -> URL {
         #expect(EditPlan.validate([.init(start: 2, end: 1, rate: 0)], duration: 10) != nil)
         #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 0), .init(start: 1, end: 3, rate: 2)], duration: 10) != nil)
         #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 1)], duration: 10) != nil)
-        #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 5)], duration: 10) != nil)
+        #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 5.01)], duration: 10) != nil)
+        #expect(EditPlan.validate([.init(start: 0, end: 2, rate: 0.2)], duration: 10) != nil)
         #expect(EditPlan.validate([.init(start: 0, end: 0.01, rate: 0)], duration: 10) != nil)
         #expect(EditPlan.validate([.init(start: 0, end: 11, rate: 0)], duration: 10) != nil)
         #expect(EditPlan.validate([.init(start: 0, end: 10.0005, rate: 0)], duration: 10) == nil)

@@ -1,7 +1,8 @@
 // node --test web/editor/test/model.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyRate, normalize, rateAt, sourceToEdited, editedToSource, playableFrom, describeRange, paragraphs, wordsIn } from '../model.js'
+import { applyRate, normalize, rateAt, sourceToEdited, editedToSource, playableFrom, describeRange, paragraphs, wordsIn,
+  rateAtPosition, positionOfRate, snapRate, nextSnap } from '../model.js'
 
 test('delete then restore leaves nothing', () => {
   let s = applyRate([], 2, 5, 0)
@@ -44,4 +45,28 @@ test('paragraphs and wordsIn', () => {
   const w = [{ start: 0, end: 1, speaker: 'a' }, { start: 1.1, end: 2, speaker: 'a' }, { start: 4, end: 5, speaker: 'a' }, { start: 5.1, end: 6, speaker: 'b' }]
   assert.equal(paragraphs(w).length, 3)
   assert.deepEqual(wordsIn(w, 0.9, 4.6), { from: 1, to: 2 })
+})
+test('speed slider: log scale from 0.5× to 5×, 1× at 30%', () => {
+  assert.equal(rateAtPosition(0), 0.5)
+  assert.ok(Math.abs(rateAtPosition(1) - 5) < 1e-9)
+  assert.ok(Math.abs(positionOfRate(1) - 0.301) < 0.001)
+  for (const r of [0.5, 0.75, 1, 2.35, 5]) assert.ok(Math.abs(rateAtPosition(positionOfRate(r)) - r) < 1e-9)
+  assert.equal(positionOfRate(9), 1)
+})
+test('speed slider: snaps near the snap points, else 0.05 steps inside 0.5..5', () => {
+  assert.equal(snapRate(positionOfRate(2) + 0.01), 2)
+  assert.equal(snapRate(positionOfRate(1.25) - 0.01), 1.25)
+  assert.equal(snapRate(positionOfRate(2.5)), 2.5)
+  const r = snapRate(positionOfRate(2.37))
+  assert.equal(r, 2.35)
+  assert.equal(Math.round(r * 20), r * 20)
+  assert.equal(snapRate(0), 0.5)
+  assert.equal(snapRate(1), 5)
+})
+test('speed slider: arrow keys go snap point to snap point', () => {
+  assert.equal(nextSnap(1, 1), 1.25)
+  assert.equal(nextSnap(2.35, 1), 3)
+  assert.equal(nextSnap(2.35, -1), 2)
+  assert.equal(nextSnap(5, 1), 5)
+  assert.equal(nextSnap(0.5, -1), 0.5)
 })

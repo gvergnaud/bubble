@@ -90,12 +90,14 @@ type Edits = {
   segments: Segment[]        // only what differs from "normal speed, kept"
 }
 type Segment = { start: number; end: number; rate: number }
-// rate 0 = removed (cut). rate 0.5 | 0.75 | 1.25 | 1.5 | 1.75 | 2 = played at that speed.
+// rate 0 = removed (cut). Else any 0.25..5 = played at that speed (the page writes 0.05 steps,
+// rounded to 2 decimals; the server checks the range only, never a step).
 ```
 
 Invariants (the page normalizes, the server **validates** and answers `422` if broken):
 1. sorted by `start`; non-overlapping (`end <= next.start`); `0 <= start < end <= duration`;
-2. `rate !== 1` (rate 1 = no segment); `rate === 0` or `0.25 <= rate <= 4`;
+2. `rate !== 1` (rate 1 = no segment); `rate === 0` or `0.25 <= rate <= 5` (422 message:
+   `segment <i>: rate must be 0 or 0.25..5`);
 3. touching segments with the same rate are merged; segments shorter than 1/30 s are dropped.
 
 Operations, all done by the page on the segment list, then saved:

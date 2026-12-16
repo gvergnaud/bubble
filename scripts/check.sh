@@ -7,6 +7,7 @@
 # Exit code: 0 when every step passed (skipped steps are listed in the summary), 1 otherwise.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sdk-env.sh
 # One run at a time (several agents share this folder and .build): wait up to 15 min for the lock.
 LOCK=build/.check.lock
 mkdir -p build
@@ -59,7 +60,8 @@ export BUBBLE_EDITOR_OUT="$PWD/$OUT/editor/contract-real"
 with_timeout() { scripts/with-timeout.pl "$@"; }
 # shellcheck disable=SC2086
 step tests tests.log with_timeout "${BUBBLE_TEST_TIMEOUT:-600}" scripts/test.sh ${BUBBLE_TEST_ARGS:-}
-grep -E 'Test run with' "$OUT/tests.log" | tail -1 | sed 's/^/       /' | tee -a "$SUMMARY"
+# Newer toolchains print one "Test run with" line per test bundle: show them all.
+grep -E 'Test run with' "$OUT/tests.log" | sed 's/^/       /' | tee -a "$SUMMARY"
 grep -E 'Suite [A-Za-z]+ skipped:' "$OUT/tests.log" | sed -E 's/^.*Suite ([A-Za-z]+) skipped: "?([^"]*)"?.*/\1 (\2)/' | sort -u \
   | sed 's/^/       skipped: /' | tee -a "$SUMMARY"
 grep -E '^✘ Test .* recorded an issue' "$OUT/tests.log" | head -20 | sed 's/^/       /' | tee -a "$SUMMARY"
@@ -106,6 +108,10 @@ if command -v node >/dev/null; then
     mkdir -p "$EDITOR_OUT/hover-mock"
     step editor-hover-page-mock editor-hover-page-mock.log sh -c 'BASE="$1" node web/editor/test/e2e-hover.mjs "$2" && [ -s "$2/e2e-hover.txt" ] && ! grep -qE "^(FAIL|ERROR)" "$2/e2e-hover.txt"' \
       sh "http://127.0.0.1:$MOCK_PORT" "$EDITOR_OUT/hover-mock"
+    # Speed slider 0.5×..5× (docs/editor-design.md §5.4): designer's run, same rule.
+    mkdir -p "$EDITOR_OUT/speed-mock"
+    step editor-speed-page-mock editor-speed-page-mock.log sh -c 'BASE="$1" node web/editor/test/e2e-speed.mjs "$2" && [ -s "$2/e2e-speed.txt" ] && ! grep -qE "^(FAIL|ERROR)" "$2/e2e-speed.txt"' \
+      sh "http://127.0.0.1:$MOCK_PORT" "$EDITOR_OUT/speed-mock"
     step editor-open-page-gaps editor-open-page-gaps.log node web/test/page-open.mjs --out "$EDITOR_OUT/page-open"
   else
     line SKIP editor-page-mock "Google Chrome not installed"

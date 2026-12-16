@@ -2,8 +2,40 @@
 // An edit list is sorted, non-overlapping segments { start, end, rate } that differ from 1×:
 // rate 0 = removed, any other rate = played at that speed. Everything else plays at 1×.
 
-export const RATES = [0.5, 1, 1.25, 1.5, 2];
 const EPS = 1e-6;
+
+// ---------- speed slider (docs/editor-design.md §5.4) ----------
+// The page writes rates from 0.5× to 5×, in 0.05 steps (the server accepts any 0.25..5).
+// The slider is logarithmic (1× sits at 30%, 2× at 60%) and snaps to these points:
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 5;
+export const SPEED_SNAPS = [0.5, 1, 1.25, 1.5, 2, 3, 4, 5];
+/** The one-click picks under the slider. */
+export const SPEED_PICKS = [0.5, 1.25, 1.5, 2, 3, 5];
+const LOG_SPAN = Math.log(SPEED_MAX / SPEED_MIN);
+
+/** Slider position 0..1 → rate. */
+export function rateAtPosition(p) {
+  return SPEED_MIN * Math.exp(Math.min(1, Math.max(0, p)) * LOG_SPAN);
+}
+/** Rate → slider position 0..1. */
+export function positionOfRate(r) {
+  return Math.log(Math.min(SPEED_MAX, Math.max(SPEED_MIN, r)) / SPEED_MIN) / LOG_SPAN;
+}
+/**
+ * A slider position → the rate it sets: a snap point when the position is within `pull` (of the
+ * track) of one, else the nearest 0.05.
+ */
+export function snapRate(p, pull = 0.025) {
+  for (const s of SPEED_SNAPS) if (Math.abs(positionOfRate(s) - p) <= pull) return s;
+  const r = Math.round(rateAtPosition(p) * 20) / 20;
+  return Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(r * 100) / 100));
+}
+/** The snap point after (dir 1) or before (dir -1) `r`, for the arrow keys. */
+export function nextSnap(r, dir) {
+  if (dir > 0) return SPEED_SNAPS.find((s) => s > r + EPS) ?? SPEED_MAX;
+  return [...SPEED_SNAPS].reverse().find((s) => s < r - EPS) ?? SPEED_MIN;
+}
 
 /**
  * Sets `rate` on [start, end): the newest edit wins (docs/editor-api.md §3).

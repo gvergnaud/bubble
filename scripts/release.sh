@@ -11,6 +11,7 @@
 # zip is then signed but not notarized, and macOS asks to allow it once in System Settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sdk-env.sh
 NOTARY_PROFILE="${NOTARY_PROFILE-bubble-notary}"
 
 IDENTITY="${BUBBLE_SIGN_IDENTITY:-}"

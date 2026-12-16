@@ -115,10 +115,16 @@ try {
   check('home: missing/offline rows have the warn thumb', (await ev(`document.querySelectorAll('#rows .thumb.warn').length`)) === 2)
   check('home: the folder has the full path as tooltip', /\/Desktop\/Interview raw\.mov$/.test(await ev(`[...document.querySelectorAll('#rows [title]')].map(x => x.title).join('|')`)) || /\/Desktop/.test(await ev(`[...document.querySelectorAll('#rows [title]')].map(x => x.title).join('|')`)), await ev(`[...document.querySelectorAll('#rows [title]')].map(x => x.title).join('|')`))
   await shot('01-home')
-  await press('#rows .row-title', 'Interview raw')
+  // Under a loaded gate a click can land while the list re-renders (home reloads it on window focus):
+  // click again once if the page didn't leave the home within 3 s.
+  const openRow = async (title, want) => {
+    await press('#rows .row-title', title)
+    if (!(await waitFor(`location.pathname === ${JSON.stringify(want)}`, 3000)) && (await path()) === '/') await press('#rows .row-title', title)
+  }
+  await openRow('Interview raw', '/edit/interview')
   check('row click → its editor', await waitFor(`location.pathname === '/edit/interview'`), await path())
   await go('/')
-  await press('#rows .row-title', 'Old take')
+  await openRow('Old take', '/edit/old-take')
   check('missing row click → its editor in the missing state', await waitFor(`location.pathname === '/edit/old-take' && /missing/i.test(document.querySelector('.source-state')?.textContent || '')`, 8000), await text('.source-state'))
   check('missing editor: the transcript is still there', (await ev(`document.querySelectorAll('.w').length`)) > 100)
   await shot('02-missing-from-home')

@@ -18,6 +18,9 @@ public enum EditPlan {
     static let durationSlack = 1e-3
     static let orderSlack = 1e-6
     public static let shortest = 1.0 / 30
+    /// The fastest speed (editor-api.md §3, 2026-11: 4 → 5). Any value in 0.25...5 is valid; the
+    /// page writes 0.05 steps, but the server checks the range only.
+    public static let maxRate = 5.0
 
     /// nil when `segments` hold the invariants of editor-api.md §3, else a sentence saying which
     /// segment breaks which rule (the `message` of the 422).
@@ -28,7 +31,7 @@ public enum EditPlan {
             if !(s.start >= 0 && s.start < s.end && s.end <= duration + durationSlack) { return "segment \(i): needs 0 <= start < end <= duration" }
             if s.start < prevEnd - orderSlack { return "segment \(i): overlaps or is out of order" }
             if s.rate == 1 { return "segment \(i): rate 1 is not a segment" }
-            if !(s.rate == 0 || (s.rate >= 0.25 && s.rate <= 4)) { return "segment \(i): rate must be 0 or 0.25..4" }
+            if !(s.rate == 0 || (s.rate >= 0.25 && s.rate <= maxRate)) { return "segment \(i): rate must be 0 or 0.25..5" }
             if s.end - s.start < shortest - orderSlack { return "segment \(i): shorter than one frame" }
             prevEnd = s.end
         }

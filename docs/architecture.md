@@ -342,6 +342,12 @@ log stream --predicate 'subsystem == "local.bubble.Bubble"'   # logs (os.Logger,
 from `.build/<config>/Bubble`, then `codesign --force --sign "$IDENTITY" --identifier local.bubble.Bubble`.
 The icon is made with `iconutil` from a PNG set (no asset catalogs: they need Xcode's actool).
 
+**SDK pin (2026-11):** the Command Line Tools 27.x (Swift 6.4.2, SDK 27.2) ship without SwiftUI's
+macros, so `@State` fails against their default SDK. `scripts/sdk-env.sh`, sourced by check.sh,
+test.sh, build-app.sh and release.sh, sets `SDKROOT` to the newest `MacOSX26*.sdk` of the CLT when
+it is unset (one line says so), and stops with what to install when there is none. A plain
+`swift build` needs the same: `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift build`.
+
 ---
 
 ## 8. Test plan

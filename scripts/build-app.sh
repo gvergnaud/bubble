@@ -7,6 +7,7 @@
 # --install copies the app to ~/Applications/Bubble.app (the stable place for daily use).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/sdk-env.sh
 
 CONFIG=debug
 INSTALL=0

@@ -139,6 +139,13 @@ engine (§5). Everything else is decided here.
      HLG/PQ BT.2020 source is tone-mapped (on qa's HLG fixture mean Y 121.2 → 117.1, chroma 131.9 →
      134.0; with no conversion it kept its HDR tags in an 8-bit H.264). Sound: the first audio track.
      A source with no sound track: its transcript fails at once with `errorCode: no_sound`.
+  2c. **Speeds up to 5×** (the editor's slider, rate 0.25..5): nothing in the export changes with the
+     rate; the spectral stretcher keeps the pitch up to 5× and the frame slots drop the extra frames.
+     Tested at 3× and 5× (MediaTests.fastRangesKeepSyncAndPitch: exact length, CFR, every flash and
+     beep after the range within 1 frame, a 20 ms beep inside the 5× range still ~1 kHz;
+     fastJoinsKeepTheLevel: within 2 dB across the joins into and out of the range). Cost (optimized
+     build, 10 min 1280×720 30 fps source, whole file at one rate): 1× 43.6 s, 3× 13.4 s, 5× 8.5 s,
+     so 0.9 s of export per source minute at 5×: the encode follows the output length.
   3. **Resample video to the output rate (CFR)**: compute each frame's output slot (`round(t × fps)`), skip a
      frame whose slot is already written (speed-ups), repeat the previous frame for an empty slot
      (slow-downs). Without it, sped-up parts give duplicate timestamps (spike: ffmpeg flags
